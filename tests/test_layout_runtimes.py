@@ -32,7 +32,7 @@ def test_file_path() -> Path:
 
 @pytest.fixture
 def test_image(test_file_path: Path) -> NDArray:
-    return cv2.imread(test_file_path)  # ty:ignore[invalid-return-type]
+    return cv2.imread(test_file_path)  # ty:ignore[invalid-explicit-return]
 
 
 @pytest.fixture
