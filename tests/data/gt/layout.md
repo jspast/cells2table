@@ -14,6 +14,10 @@ Figure 3.1.1: Status of operations during each survey phase (%)
 
 <!-- image -->
 
+Business premises closed to customers, but some business operations continue
+
+Business premises still open, but reduced operations
+
 Temporarily closed
 
 Working as usual
