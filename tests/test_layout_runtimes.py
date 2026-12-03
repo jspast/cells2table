@@ -16,6 +16,11 @@ def onnxruntime_model() -> ClassifiedDetectionModel:
 
 
 @pytest.fixture
+def opencv_model() -> ClassifiedDetectionModel:
+    return PaddlePaddleLayoutModel(runtime=InferenceRuntime.ONNXRUNTIME)
+
+
+@pytest.fixture
 def transformers_model() -> ClassifiedDetectionModel:
     return PaddlePaddleLayoutModel(runtime=InferenceRuntime.TRANSFORMERS)
 
@@ -41,6 +46,16 @@ def test_onnxruntime(
     gt_file_path: Path,
 ) -> None:
     model = onnxruntime_model
+    result = model([test_image])
+    verify_classifieddetection(gt_file_path, result[0], key="detection")
+
+
+def test_opencv(
+    opencv_model: ClassifiedDetectionModel,
+    test_image: NDArray,
+    gt_file_path: Path,
+) -> None:
+    model = opencv_model
     result = model([test_image])
     verify_classifieddetection(gt_file_path, result[0], key="detection")
 
