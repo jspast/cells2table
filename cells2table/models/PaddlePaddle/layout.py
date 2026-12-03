@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-from cells2table.models.runtimes import ONNXRuntimeModel, TransformersModel
+from cells2table.models.runtimes import ONNXRuntimeModel, OpenCVModel, TransformersModel
 from cells2table.models.tasks import ClassifiedDetection, ClassifiedDetectionModel
 from cells2table.utils.download import DownloadOption, DownloadPlatform
 from cells2table.utils.inference import InferenceRuntime
@@ -15,7 +15,9 @@ from cells2table.utils.inference import InferenceRuntime
 logger = logging.getLogger(__name__)
 
 
-class PaddlePaddleLayoutModel(ClassifiedDetectionModel, ONNXRuntimeModel, TransformersModel):
+class PaddlePaddleLayoutModel(
+    ClassifiedDetectionModel, ONNXRuntimeModel, OpenCVModel, TransformersModel
+):
     """Layout detection model from PaddlePaddle.
 
     OpenCV fails to run the ONNX model as of Aug 2026.
@@ -79,6 +81,9 @@ class PaddlePaddleLayoutModel(ClassifiedDetectionModel, ONNXRuntimeModel, Transf
             case InferenceRuntime.ONNXRUNTIME:
                 self._onnxruntime_init(model_path)
                 self._run_fn = self._onnxruntime_run
+            case InferenceRuntime.OPENCV:
+                self._opencv_init(model_path)
+                self._run_fn = self._opencv_run
             case InferenceRuntime.TRANSFORMERS:
                 self._transformers_init(model_path)
                 self._run_fn = self._transformers_run
@@ -169,6 +174,39 @@ class PaddlePaddleLayoutModel(ClassifiedDetectionModel, ONNXRuntimeModel, Transf
         logger.debug("Started postprocessing")
 
         result = self._onnx_postprocess(output, scale_factors, conf_threshold)
+
+        logger.debug("Done postprocessing")
+
+        return result
+
+    def _opencv_run(
+        self,
+        input: Sequence[NDArray[np.uint8]],
+        conf_threshold: float = 0.5,
+    ) -> list[Iterator[ClassifiedDetection]]:
+        logger.debug("Started preprocessing")
+
+        original_shapes = np.asarray([img.shape[:2] for img in input], dtype=np.float32)
+        scale_factors = original_shapes / np.asarray(self._input_shape, dtype=np.float32)
+        imgs = self._onnx_preprocess(input)
+
+        self._opencv_net.setInput(original_shapes, name="im_shape")
+        self._opencv_net.setInput(imgs, name="image")
+        self._opencv_net.setInput(scale_factors, name="scale_factor")
+
+        logger.debug("Done preprocessing")
+        logger.debug("Started running the model")
+
+        output = self._opencv_net.forward()
+
+        logger.debug("Done running the model")
+        logger.debug("Started postprocessing")
+
+        result = self._onnx_postprocess(
+            [output, np.repeat(self._max_detections, len(input))],
+            scale_factors,
+            conf_threshold,
+        )
 
         logger.debug("Done postprocessing")
 
