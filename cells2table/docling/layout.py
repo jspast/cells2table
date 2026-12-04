@@ -27,19 +27,20 @@ from cells2table.utils.inference import InferenceRuntime, select_inference_runti
 _log = logging.getLogger(__name__)
 
 
-class CustomDoclingLayoutOptions(BaseLayoutOptions):
-    kind: ClassVar[str] = "ppdoclayoutv3"
-
-    confidence_threshold: Annotated[
-        float,
-        Field(
-            ge=0.0,
-            le=1.0,
-            description="Minimum confidence score to keep a cell detection.",
-        ),
-    ] = Field(
-        default_factory=lambda: float(os.environ.get("PPDOCLAYOUTV3_CONFIDENCE_THRESHOLD", "0.5"))
+def _confidence_threshold_field(env_var: str | None = None):
+    """Confidence threshold field, defaulting to 0.5 or the value of `env_var`, if set."""
+    return Field(
+        default_factory=lambda: float(os.environ.get(env_var, "0.5")) if env_var else 0.5,
+        ge=0.0,
+        le=1.0,
+        description="Minimum confidence score to keep a layout detection.",
     )
+
+
+class CustomDoclingLayoutOptions(BaseLayoutOptions):
+    """Base options for the PP-DocLayout layout engines."""
+
+    confidence_threshold: float = _confidence_threshold_field()
 
     runtime: Annotated[
         InferenceRuntime,
@@ -52,6 +53,10 @@ class CustomDoclingLayoutOptions(BaseLayoutOptions):
 
 
 class CustomDoclingLayoutModel(BaseLayoutModel):
+    """Base Docling layout engine for the PP-DocLayout models."""
+
+    _model_cls: ClassVar[type[PaddlePaddleLayoutModel]]
+
     id2label: ClassVar[dict[int, DocItemLabel]] = {
         0: DocItemLabel.TEXT,
         1: DocItemLabel.CODE,
@@ -96,24 +101,24 @@ class CustomDoclingLayoutModel(BaseLayoutModel):
             models_path = None
         elif (
             options.runtime != InferenceRuntime.TRANSFORMERS
-            and (artifacts_path / PaddlePaddleLayoutModel._onnx_dirname).exists()
+            and (artifacts_path / self._model_cls._onnx_dirname).exists()
         ):
-            models_path = artifacts_path / PaddlePaddleLayoutModel._onnx_dirname
+            models_path = artifacts_path / self._model_cls._onnx_dirname
         elif (
             options.runtime == InferenceRuntime.TRANSFORMERS
-            and (artifacts_path / PaddlePaddleLayoutModel._transformers_dirname).exists()
+            and (artifacts_path / self._model_cls._transformers_dirname).exists()
         ):
-            models_path = artifacts_path / PaddlePaddleLayoutModel._transformers_dirname
+            models_path = artifacts_path / self._model_cls._transformers_dirname
         else:
             models_path = artifacts_path
 
-        self.model = PaddlePaddleLayoutModel(models_path, options.runtime)
+        self.model = self._model_cls(models_path, options.runtime)
 
         self.scale = 2.0  # Scale up layout input images to 144 dpi
 
     @classmethod
     def get_options_type(cls) -> type[CustomDoclingLayoutOptions]:
-        return CustomDoclingLayoutOptions
+        raise NotImplementedError("Subclasses must return their options type")
 
     def predict_layout(
         self,
@@ -206,8 +211,3 @@ class CustomDoclingLayoutModel(BaseLayoutModel):
                 )
             )
         return clusters
-
-
-# Plugin factory
-def layout_engines():
-    return {"layout_engines": [CustomDoclingLayoutModel]}

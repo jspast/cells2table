@@ -6,7 +6,7 @@ from pathlib import Path
 
 import cv2
 
-from cells2table.models.PaddlePaddle import PaddlePaddleLayoutModel
+from cells2table.models.PaddlePaddle import PaddlePaddleDocLayoutV4Model
 from cells2table.pipelines import DefaultTablePipeline
 from cells2table.utils.inference import enabled_inference_runtimes
 from cells2table.utils.visualize import show_image, visualize_detections, visualize_table
@@ -96,7 +96,7 @@ def main() -> None:
             show_image(visualize_table(image, table))  # ty:ignore[invalid-argument-type]
 
     elif args.task[0].upper() == "L":
-        layout_model = PaddlePaddleLayoutModel(args.models_path, args.runtime)
+        layout_model = PaddlePaddleDocLayoutV4Model(args.models_path, args.runtime)
         layouts = layout_model([image])  # ty: ignore[invalid-argument-type]
 
         for detections in layouts:
