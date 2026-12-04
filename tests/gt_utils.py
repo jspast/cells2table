@@ -1,7 +1,8 @@
 import json
-from collections.abc import Iterator
+from collections.abc import Iterable
 from os import getenv
 from pathlib import Path
+from typing import Any
 
 from cells2table.models.tasks import Classification, ClassifiedDetection, Detection
 
@@ -12,6 +13,21 @@ CONFIDENCE_TOLERANCE = 0.005
 
 # Absolute tolerance for positional results in pixels
 POSITION_TOLERANCE = 1
+
+
+def _update_gt_json(gt_file_path: Path, key: str, value: Any) -> None:
+    gt_file_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        gt_dict = json.loads(gt_file_path.read_text())
+    except FileNotFoundError:
+        gt_dict = {}
+
+    gt_dict[key] = value
+    gt_file_path.write_text(json.dumps(gt_dict), encoding="utf-8")
+
+
+def _read_gt_json(gt_file_path: Path, key: str) -> Any:
+    return json.loads(gt_file_path.read_text())[key]
 
 
 def verify_text(gt_file_path: Path, text: str, update_gt: bool = UPDATE_GT) -> None:
@@ -29,113 +45,49 @@ def verify_classification(
     result: Classification,
     update_gt: bool = UPDATE_GT,
     key: str = "classification",
+    check_confidence: bool = True,
 ) -> None:
     if update_gt:
-        gt_file_path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            gt_dict = json.loads(gt_file_path.read_text())
-        except FileNotFoundError:
-            gt_dict = {}
-
         res = {"class": result.id, "confidence": round(float(result.confidence), 4)}
-
-        gt_dict[key] = res
-        gt_file_path.write_text(json.dumps(gt_dict), encoding="utf-8")
+        _update_gt_json(gt_file_path, key, res)
 
     else:
-        gt_dict = json.loads(gt_file_path.read_text())
-
-        gt = gt_dict[key]
+        gt = _read_gt_json(gt_file_path, key)
 
         assert gt["class"] == result.id
-        assert abs(gt["confidence"] - result.confidence) < CONFIDENCE_TOLERANCE
+        if check_confidence:
+            assert abs(gt["confidence"] - result.confidence) < CONFIDENCE_TOLERANCE
 
 
 def verify_detection(
     gt_file_path: Path,
-    result: Iterator[Detection],
+    result: Iterable[Detection],
     update_gt: bool = UPDATE_GT,
     key: str = "detection",
+    with_class: bool = False,
 ) -> None:
-    if update_gt:
-        gt_file_path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            gt_dict = json.loads(gt_file_path.read_text())
-        except FileNotFoundError:
-            gt_dict = {}
+    """Verify detections against the ground truth, including their class if `with_class`."""
+    res = sorted(result, key=lambda d: d.bbox[0] + 100 * d.bbox[1])
 
-        res = [
-            {
-                "bbox": {
-                    "l": round(float(r.bbox[0]), 2),
-                    "t": round(float(r.bbox[1]), 2),
-                    "r": round(float(r.bbox[2]), 2),
-                    "b": round(float(r.bbox[3]), 2),
-                },
+    if update_gt:
+        gt_list = []
+        for r in res:
+            gt = {
+                "bbox": dict(zip("ltrb", (round(float(v), 2) for v in r.bbox[:4]))),
                 "confidence": round(float(r.confidence), 4),
             }
-            for r in sorted(result, key=lambda d: d.bbox[0] + 100 * d.bbox[1])
-        ]
+            if with_class:
+                assert isinstance(r, ClassifiedDetection)
+                gt = {"class": int(r.id), **gt}
+            gt_list.append(gt)
 
-        gt_dict[key] = res
-        gt_file_path.write_text(json.dumps(gt_dict), encoding="utf-8")
-
-    else:
-        gt_dict = json.loads(gt_file_path.read_text())
-
-        res = sorted(result, key=lambda d: d.bbox[0] + 100 * d.bbox[1])
-
-        for i, r in enumerate(res):
-            gt = gt_dict[key][i]
-
-            assert abs(gt["bbox"]["l"] - r.bbox[0]) < POSITION_TOLERANCE
-            assert abs(gt["bbox"]["t"] - r.bbox[1]) < POSITION_TOLERANCE
-            assert abs(gt["bbox"]["r"] - r.bbox[2]) < POSITION_TOLERANCE
-            assert abs(gt["bbox"]["b"] - r.bbox[3]) < POSITION_TOLERANCE
-            assert abs(gt["confidence"] - r.confidence) < CONFIDENCE_TOLERANCE
-
-
-def verify_classifieddetection(
-    gt_file_path: Path,
-    result: Iterator[ClassifiedDetection],
-    update_gt: bool = UPDATE_GT,
-    key: str = "detection",
-) -> None:
-    if update_gt:
-        gt_file_path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            gt_dict = json.loads(gt_file_path.read_text())
-        except FileNotFoundError:
-            gt_dict = {}
-
-        res = [
-            {
-                "class": int(r.id),
-                "bbox": {
-                    "l": round(float(r.bbox[0]), 2),
-                    "t": round(float(r.bbox[1]), 2),
-                    "r": round(float(r.bbox[2]), 2),
-                    "b": round(float(r.bbox[3]), 2),
-                },
-                "confidence": round(float(r.confidence), 4),
-            }
-            for r in sorted(result, key=lambda d: d.bbox[0] + 100 * d.bbox[1])
-        ]
-
-        gt_dict[key] = res
-        gt_file_path.write_text(json.dumps(gt_dict), encoding="utf-8")
+        _update_gt_json(gt_file_path, key, gt_list)
 
     else:
-        gt_dict = json.loads(gt_file_path.read_text())
-
-        res = sorted(result, key=lambda d: d.bbox[0] + 100 * d.bbox[1])
-
-        for i, r in enumerate(res):
-            gt = gt_dict[key][i]
-
-            assert gt["class"] == r.id
-            assert abs(gt["bbox"]["l"] - r.bbox[0]) < POSITION_TOLERANCE
-            assert abs(gt["bbox"]["t"] - r.bbox[1]) < POSITION_TOLERANCE
-            assert abs(gt["bbox"]["r"] - r.bbox[2]) < POSITION_TOLERANCE
-            assert abs(gt["bbox"]["b"] - r.bbox[3]) < POSITION_TOLERANCE
+        for gt, r in zip(_read_gt_json(gt_file_path, key), res, strict=True):
+            if with_class:
+                assert isinstance(r, ClassifiedDetection)
+                assert gt["class"] == r.id
+            for gt_value, value in zip((gt["bbox"][k] for k in "ltrb"), r.bbox[:4]):
+                assert abs(gt_value - value) < POSITION_TOLERANCE
             assert abs(gt["confidence"] - r.confidence) < CONFIDENCE_TOLERANCE

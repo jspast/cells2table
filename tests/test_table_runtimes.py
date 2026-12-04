@@ -7,32 +7,26 @@ from numpy.typing import NDArray
 from cells2table.pipelines import DefaultTablePipeline
 from cells2table.pipelines.classification_detection import ClassificationDetectionPipeline
 from cells2table.utils.inference import InferenceRuntime
-from tests.gt_utils import verify_classification, verify_detection
+from tests.gt_utils import UPDATE_GT, verify_classification, verify_detection
+
+# Detection model index -> ground-truth key
+DETECTION_KEYS = {0: "detection_wired", 1: "detection_wireless"}
+
+
+@pytest.fixture(scope="module", params=list(InferenceRuntime))
+def pipeline(request: pytest.FixtureRequest) -> ClassificationDetectionPipeline:
+    return DefaultTablePipeline(runtime=request.param)
 
 
 @pytest.fixture
-def onnxruntime_pipeline() -> ClassificationDetectionPipeline:
-    return DefaultTablePipeline(runtime=InferenceRuntime.ONNXRUNTIME)
+def update_gt(pipeline: ClassificationDetectionPipeline) -> bool:
+    # The ground truth comes from ONNX Runtime, the other runtimes are compared to it
+    return UPDATE_GT and pipeline.classification_model.runtime == InferenceRuntime.ONNXRUNTIME
 
 
 @pytest.fixture
-def opencv_pipeline() -> ClassificationDetectionPipeline:
-    return DefaultTablePipeline(runtime=InferenceRuntime.OPENCV)
-
-
-@pytest.fixture
-def transformers_pipeline() -> ClassificationDetectionPipeline:
-    return DefaultTablePipeline(runtime=InferenceRuntime.TRANSFORMERS)
-
-
-@pytest.fixture
-def test_file_path() -> Path:
-    return Path(__file__).parent / "data" / "images" / "wired.png"
-
-
-@pytest.fixture
-def test_image(test_file_path: Path) -> NDArray:
-    return cv2.imread(test_file_path)  # ty:ignore[invalid-explicit-return]
+def test_image() -> NDArray:
+    return cv2.imread(Path(__file__).parent / "data" / "images" / "wired.png")  # ty:ignore[invalid-explicit-return]
 
 
 @pytest.fixture
@@ -40,88 +34,28 @@ def gt_file_path() -> Path:
     return Path(__file__).parent / "data" / "gt" / "wired.json"
 
 
-def test_onnxruntime_classification(
-    onnxruntime_pipeline: ClassificationDetectionPipeline,
+def test_classification(
+    pipeline: ClassificationDetectionPipeline,
     test_image: NDArray,
     gt_file_path: Path,
+    update_gt: bool,
 ) -> None:
-    result = onnxruntime_pipeline.classification_model([test_image])
-    verify_classification(gt_file_path, result[0])
-
-
-def test_onnxruntime_detection_wired(
-    onnxruntime_pipeline: ClassificationDetectionPipeline,
-    test_image: NDArray,
-    gt_file_path: Path,
-) -> None:
-    model = onnxruntime_pipeline.detection_models[0]
+    model = pipeline.classification_model
     result = model([test_image])
-    verify_detection(gt_file_path, result[0], key="detection_wired")
+
+    # Transformers' image processor resizes without keeping the aspect ratio, unlike the ONNX
+    # preprocessing, so only the predicted class is comparable
+    check_confidence = model.runtime != InferenceRuntime.TRANSFORMERS
+    verify_classification(gt_file_path, result[0], update_gt, check_confidence=check_confidence)
 
 
-def test_onnxruntime_detection_wireless(
-    onnxruntime_pipeline: ClassificationDetectionPipeline,
+@pytest.mark.parametrize("model_idx", DETECTION_KEYS.keys())
+def test_detection(
+    pipeline: ClassificationDetectionPipeline,
+    model_idx: int,
     test_image: NDArray,
     gt_file_path: Path,
+    update_gt: bool,
 ) -> None:
-    model = onnxruntime_pipeline.detection_models[1]
-    result = model([test_image])
-    verify_detection(gt_file_path, result[0], key="detection_wireless")
-
-
-def test_opencv_classification(
-    opencv_pipeline: ClassificationDetectionPipeline,
-    test_image: NDArray,
-    gt_file_path: Path,
-) -> None:
-    result = opencv_pipeline.classification_model([test_image])
-    verify_classification(gt_file_path, result[0], False)
-
-
-def test_opencv_detection_wired(
-    opencv_pipeline: ClassificationDetectionPipeline,
-    test_image: NDArray,
-    gt_file_path: Path,
-) -> None:
-    model = opencv_pipeline.detection_models[0]
-    result = model([test_image])
-    verify_detection(gt_file_path, result[0], False, key="detection_wired")
-
-
-def test_opencv_detection_wireless(
-    opencv_pipeline: ClassificationDetectionPipeline,
-    test_image: NDArray,
-    gt_file_path: Path,
-) -> None:
-    model = opencv_pipeline.detection_models[1]
-    result = model([test_image])
-    verify_detection(gt_file_path, result[0], False, key="detection_wireless")
-
-
-def test_transformers_classification(
-    onnxruntime_pipeline: ClassificationDetectionPipeline,
-    test_image: NDArray,
-    gt_file_path: Path,
-) -> None:
-    result = onnxruntime_pipeline.classification_model([test_image])
-    verify_classification(gt_file_path, result[0], False)
-
-
-def test_transformers_detection_wired(
-    transformers_pipeline: ClassificationDetectionPipeline,
-    test_image: NDArray,
-    gt_file_path: Path,
-) -> None:
-    model = transformers_pipeline.detection_models[0]
-    result = model([test_image])
-    verify_detection(gt_file_path, result[0], False, key="detection_wired")
-
-
-def test_transformers_detection_wireless(
-    transformers_pipeline: ClassificationDetectionPipeline,
-    test_image: NDArray,
-    gt_file_path: Path,
-) -> None:
-    model = transformers_pipeline.detection_models[1]
-    result = model([test_image])
-    verify_detection(gt_file_path, result[0], False, key="detection_wireless")
+    result = pipeline.detection_models[model_idx]([test_image])
+    verify_detection(gt_file_path, result[0], update_gt, key=DETECTION_KEYS[model_idx])

@@ -26,54 +26,6 @@ class Cell:
     col_span: int = 1
 
 
-def sort_cells_index_by_top(cells: list[Cell]) -> list[int]:
-    """Sort cell indices by top coordinate.
-
-    Args:
-        cells: List of Cell objects.
-
-    Returns:
-        Indices sorted by top coordinate.
-    """
-    return sorted(range(len(cells)), key=lambda i: cells[i].bbox.t)
-
-
-def sort_cells_index_by_bottom(cells: list[Cell]) -> list[int]:
-    """Sort cell indices by bottom coordinate.
-
-    Args:
-        cells: List of Cell objects.
-
-    Returns:
-        Indices sorted by bottom coordinate.
-    """
-    return sorted(range(len(cells)), key=lambda i: cells[i].bbox.b)
-
-
-def sort_cells_index_by_left(cells: list[Cell]) -> list[int]:
-    """Sort cell indices by left coordinate.
-
-    Args:
-        cells: List of Cell objects.
-
-    Returns:
-        Indices sorted by left coordinate.
-    """
-    return sorted(range(len(cells)), key=lambda i: cells[i].bbox.l)
-
-
-def sort_cells_index_by_right(cells: list[Cell]) -> list[int]:
-    """Sort cell indices by right coordinate.
-
-    Args:
-        cells: List of Cell objects.
-
-    Returns:
-        Indices sorted by right coordinate.
-    """
-    return sorted(range(len(cells)), key=lambda i: cells[i].bbox.r)
-
-
 @dataclass(slots=True)
 class Table:
     """Table structure with cell layout.
@@ -115,87 +67,55 @@ class Table:
         Args:
             tolerance: Pixel tolerance for grouping cells.
         """
-        self.compute_cells_row(tolerance)
-        self.compute_cells_col(tolerance)
+        self.num_rows = self._assign_axis("t", "b", "row", "row_span", tolerance)
+        self.num_cols = self._assign_axis("l", "r", "col", "col_span", tolerance)
 
-    def compute_cells_row(self, tolerance: float) -> None:
-        """Compute row assignments and spans.
+    def _assign_axis(self, start: str, end: str, index: str, span: str, tolerance: float) -> int:
+        """Assign the position and span of each cell along one axis.
+
+        Cells whose start coordinates are within `tolerance` of each other share a position.
+        A cell spans the positions that start before its end coordinate.
 
         Args:
-            tolerance: Pixel tolerance for grouping cells into rows.
-        """
-        indices = sort_cells_index_by_top(self.cells)
+            start: Bounding box attribute where cells start along the axis ("t" or "l").
+            end: Bounding box attribute where cells end along the axis ("b" or "r").
+            index: Cell attribute to store the position in ("row" or "col").
+            span: Cell attribute to store the span in ("row_span" or "col_span").
+            tolerance: Pixel tolerance for grouping cells.
 
+        Returns:
+            Number of positions along the axis.
+        """
         spos = None  # Spatial position
         lpos = 0  # Logical position
-        spanning: set[int] = set()
+        spanning: list[Cell] = []
 
-        for i in indices:
-            cell_spos = self.cells[i].bbox.t
+        for cell in sorted(self.cells, key=lambda c: getattr(c.bbox, start)):
+            cell_spos = getattr(cell.bbox, start)
 
             # First cell
             if spos is None:
                 spos = cell_spos
 
-            # New row
+            # New position
             elif cell_spos - spos > tolerance:
                 lpos += 1
                 spos = cell_spos
 
                 # Check for the end of spanning cells
-                for j in list(spanning):
-                    if self.cells[j].bbox.b - spos < tolerance:
-                        self.cells[j].row_span = lpos - self.cells[j].row
-                        spanning.remove(j)
+                still_spanning = []
+                for c in spanning:
+                    if getattr(c.bbox, end) - spos < tolerance:
+                        setattr(c, span, lpos - getattr(c, index))
+                    else:
+                        still_spanning.append(c)
+                spanning = still_spanning
 
-            self.cells[i].row = lpos
-            spanning.add(i)
-
-        # End all cells
-        if spos is not None:
-            for j in list(spanning):
-                self.cells[j].row_span = 1 + lpos - self.cells[j].row
-                spanning.remove(j)
-
-        self.num_rows = lpos + 1
-
-    def compute_cells_col(self, tolerance: float) -> None:
-        """Compute column assignments and spans.
-
-        Args:
-            tolerance: Pixel tolerance for grouping cells into columns.
-        """
-        indices = sort_cells_index_by_left(self.cells)
-
-        spos = None  # Spatial position
-        lpos = 0  # Logical position
-        spanning: set[int] = set()
-
-        for i in indices:
-            cell_spos = self.cells[i].bbox.l
-
-            # First cell
-            if spos is None:
-                spos = cell_spos
-
-            # New col
-            elif cell_spos - spos > tolerance:
-                lpos += 1
-                spos = cell_spos
-
-                # Check for the end of spanning cells
-                for j in list(spanning):
-                    if self.cells[j].bbox.r - spos < tolerance:
-                        self.cells[j].col_span = lpos - self.cells[j].col
-                        spanning.remove(j)
-
-            self.cells[i].col = lpos
-            spanning.add(i)
+            setattr(cell, index, lpos)
+            spanning.append(cell)
 
         # End all cells
-        if spos is not None:
-            for j in list(spanning):
-                self.cells[j].col_span = 1 + lpos - self.cells[j].col
-                spanning.remove(j)
+        for c in spanning:
+            setattr(c, span, 1 + lpos - getattr(c, index))
 
-        self.num_cols = lpos + 1
+        return lpos + 1

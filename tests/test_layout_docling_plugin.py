@@ -1,6 +1,5 @@
 """Tests for layout Docling plugins."""
 
-import importlib
 import importlib.metadata as im
 from pathlib import Path
 
@@ -23,9 +22,10 @@ from cells2table.docling import (
 
 from .gt_utils import verify_text
 
-PLUGINS: dict[str, type[CustomDoclingLayoutModel]] = {
-    "ppdoclayoutv3": CustomDoclingPPDocLayoutV3Model,
-    "ppdoclayoutv4": CustomDoclingPPDocLayoutV4Model,
+# Plugin name -> (model class, ground-truth file stem)
+PLUGINS: dict[str, tuple[type[CustomDoclingLayoutModel], str]] = {
+    "ppdoclayoutv3": (CustomDoclingPPDocLayoutV3Model, "pp_doclayoutv3"),
+    "ppdoclayoutv4": (CustomDoclingPPDocLayoutV4Model, "pp_doclayoutv4"),
 }
 
 
@@ -36,7 +36,7 @@ def plugin_name(request: pytest.FixtureRequest) -> str:
 
 @pytest.fixture
 def model_cls(plugin_name: str) -> type[CustomDoclingLayoutModel]:
-    return PLUGINS[plugin_name]
+    return PLUGINS[plugin_name][0]
 
 
 @pytest.fixture
@@ -59,8 +59,6 @@ def test_model_initializes(
 ) -> None:
     """Test that the layout model can be initialized from its options."""
 
-    # Check that options instance has the 'kind' field
-    assert hasattr(options, "kind"), f"{type(options).__name__} must have a 'kind' field"
     assert options.kind == plugin_name, f"Expected kind='{plugin_name}', got '{options.kind}'"
 
     model = model_cls(
@@ -77,7 +75,7 @@ def test_layout_engines_factory(
     """Test that the plugin factory returns the model."""
 
     entry_point = next(ep for ep in im.entry_points(group="docling") if ep.name == plugin_name)
-    engines = importlib.import_module(entry_point.value).layout_engines()
+    engines = entry_point.load().layout_engines()
     assert "layout_engines" in engines
     assert engines["layout_engines"] == [model_cls]
 
@@ -108,7 +106,7 @@ def test_file_path() -> Path:
 
 @pytest.fixture
 def gt_file_path(plugin_name: str) -> Path:
-    return Path(__file__).parent / "data" / "gt" / f"{plugin_name.replace('pp', 'pp_', 1)}.md"
+    return Path(__file__).parent / "data" / "gt" / f"{PLUGINS[plugin_name][1]}.md"
 
 
 def test_conversion(converter: DocumentConverter, test_file_path: Path, gt_file_path: Path) -> None:

@@ -1,5 +1,4 @@
 from abc import ABC, abstractmethod
-from pathlib import Path
 from typing import Any, ClassVar
 
 from cells2table.utils.inference import InferenceRuntime, enabled_inference_runtimes
@@ -15,25 +14,29 @@ except ImportError:
 
 
 from cells2table.models.tasks.base import BaseModel
-from cells2table.utils.download import DownloadOption, select_download_option
+from cells2table.utils.download import DownloadOption, DownloadPlatform
 
 
 class TransformersModel(BaseModel, ABC):
-    """Base interface for Transformers models."""
+    """Base interface for Transformers models.
 
-    _transformers_path: ClassVar[str]
-    _transformers_download_options: ClassVar[list[DownloadOption]]
+    Subclasses extend `_transformers_init` to load `_transformers_model` and
+    `_transformers_processor` from `model_path`.
+    """
+
+    _transformers_repo: ClassVar[str]
 
     _transformers_model: PreTrainedModel
+    _transformers_processor: Any
 
-    def _transformers_init(self, model_path: Path | str | None = None) -> None:
-        self.model_path = self._transformers_download() if model_path is None else Path(model_path)
+    def _transformers_init(self) -> None:
+        self._run = self._transformers_run
 
     @classmethod
-    def _transformers_download(cls, *, local_dir: Path | str | None = None) -> Path:
-        return select_download_option(cls._transformers_download_options).download(
-            local_dir=local_dir
-        )
+    def download_options(cls, runtime: InferenceRuntime) -> list[DownloadOption]:
+        if runtime == InferenceRuntime.TRANSFORMERS:
+            return [DownloadOption(DownloadPlatform.HUGGINGFACE, cls._transformers_repo)]
+        return super().download_options(runtime)
 
     @classmethod
     def supported_inference_runtimes(cls) -> list[InferenceRuntime]:
@@ -42,5 +45,5 @@ class TransformersModel(BaseModel, ABC):
         return runtimes
 
     @abstractmethod
-    def _transformers_run(self, input: Any):
+    def _transformers_run(self, input: Any, *args, **kwargs):
         pass

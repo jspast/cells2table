@@ -17,7 +17,6 @@ from cells2table.docling import (
     CustomDoclingTableStructureModel,
     CustomDoclingTableStructureOptions,
 )
-from cells2table.docling.table import table_structure_engines
 
 from .gt_utils import verify_text
 
@@ -35,8 +34,6 @@ def test_model_initializes() -> None:
 
     options = CustomDoclingTableStructureOptions()
 
-    # Check that options instance has the 'kind' field
-    assert hasattr(options, "kind"), "CustomDoclingTableStructureOptions must have a 'kind' field"
     assert options.kind == "cells2table", f"Expected kind='cells2table', got '{options.kind}'"
 
     model = CustomDoclingTableStructureModel(
@@ -51,10 +48,9 @@ def test_model_initializes() -> None:
 def test_table_structure_engines_factory() -> None:
     """Test that the plugin factory returns the model."""
 
-    engines = table_structure_engines()
-    assert "table_structure_engines" in engines
-    assert len(engines["table_structure_engines"]) == 1
-    assert engines["table_structure_engines"][0] is CustomDoclingTableStructureModel
+    entry_point = next(ep for ep in im.entry_points(group="docling") if ep.name == "cells2table")
+    engines = entry_point.load().table_structure_engines()
+    assert engines == {"table_structure_engines": [CustomDoclingTableStructureModel]}
 
 
 @pytest.fixture

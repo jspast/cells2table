@@ -1,4 +1,3 @@
-import os
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Annotated, ClassVar
@@ -24,14 +23,10 @@ except ImportError:
     raise ImportError("docling is not installed. Unable to initialize plugin.")
 
 from cells2table.datamodels import Table as PluginTable
+from cells2table.docling.options import ConfidenceThresholdOptions
 from cells2table.pipelines import DefaultTablePipeline
 from cells2table.utils.inference import InferenceRuntime
 from cells2table.utils.visualize import rgb_to_bgr
-
-
-def _match_text(bbox: BoundingBox, text_cells: list[TextCell], textcell_overlap: float) -> str:
-    """Return text from text_cells whose bboxes overlap sufficiently with bbox."""
-    return _match_texts([bbox], text_cells, textcell_overlap)[0]
 
 
 def _match_texts(
@@ -78,47 +73,37 @@ def build_docling_table(
     scale: float,
     textcell_overlap: float = 0.3,
 ) -> Table:
-    cells = [
-        {
-            "bbox": {
-                "l": cell.bbox.l / scale + table_cluster.bbox.l,
-                "t": cell.bbox.t / scale + table_cluster.bbox.t,
-                "r": cell.bbox.r / scale + table_cluster.bbox.l,
-                "b": cell.bbox.b / scale + table_cluster.bbox.t,
-                "token": "",
-            },
-            "row_span": cell.row_span,
-            "col_span": cell.col_span,
-            "start_row_offset_idx": cell.row,
-            "end_row_offset_idx": cell.row + cell.row_span,
-            "start_col_offset_idx": cell.col,
-            "end_col_offset_idx": cell.col + cell.col_span,
-            "column_header": False,
-            "row_header": False,
-            "row_section": False,
-            "text": "",
-        }
+    origin = table_cluster.bbox
+    bboxes = [
+        BoundingBox(
+            l=float(cell.bbox.l) / scale + origin.l,
+            t=float(cell.bbox.t) / scale + origin.t,
+            r=float(cell.bbox.r) / scale + origin.l,
+            b=float(cell.bbox.b) / scale + origin.t,
+        )
         for cell in table.cells
     ]
+    texts = _match_texts(bboxes, table_cluster.cells, textcell_overlap)
 
-    cell_matches = [
-        (cell, BoundingBox.model_validate(cell["bbox"]))
-        for cell in cells
-        if cell["bbox"] is not None
-    ]
-    matched_texts = _match_texts(
-        [bbox for _, bbox in cell_matches],
-        table_cluster.cells,
-        textcell_overlap,
-    )
-    for (cell, bbox), text in zip(cell_matches, matched_texts):
-        cell["text"] = text
+    table_cells = []
+    for cell, bbox, text in zip(table.cells, bboxes, texts):
         if not text.strip() and page._backend:
-            cell["text"] = page._backend.get_text_in_rect(bbox)
+            text = page._backend.get_text_in_rect(bbox)
 
-    table_cells = [TableCell.model_validate(c) for c in cells]
+        table_cells.append(
+            TableCell(
+                bbox=bbox,
+                row_span=cell.row_span,
+                col_span=cell.col_span,
+                start_row_offset_idx=cell.row,
+                end_row_offset_idx=cell.row + cell.row_span,
+                start_col_offset_idx=cell.col,
+                end_col_offset_idx=cell.col + cell.col_span,
+                text=text,
+            )
+        )
 
-    docling_table = Table(
+    return Table(
         otsl_seq=[],
         table_cells=table_cells,
         num_rows=table.num_rows,
@@ -129,22 +114,9 @@ def build_docling_table(
         label=table_cluster.label,
     )
 
-    return docling_table
 
-
-class CustomDoclingTableStructureOptions(BaseTableStructureOptions):
+class CustomDoclingTableStructureOptions(ConfidenceThresholdOptions, BaseTableStructureOptions):
     kind: ClassVar[str] = "cells2table"
-
-    confidence_threshold: Annotated[
-        float,
-        Field(
-            ge=0.0,
-            le=1.0,
-            description="Minimum confidence score to keep a cell detection.",
-        ),
-    ] = Field(
-        default_factory=lambda: float(os.environ.get("CELLS2TABLE_CONFIDENCE_THRESHOLD", "0.5"))
-    )
 
     runtime: Annotated[
         InferenceRuntime, Field(description="Inference runtime to use. Defaults to ONNXRuntime.")
@@ -163,20 +135,7 @@ class CustomDoclingTableStructureModel(BaseTableStructureModel):
         self.enabled = enabled
 
         if self.enabled:
-            if artifacts_path is None:
-                models_path = None
-            elif (
-                options.runtime != InferenceRuntime.TRANSFORMERS
-                and (artifacts_path / DefaultTablePipeline._onnx_dirname).exists()
-            ):
-                models_path = artifacts_path / DefaultTablePipeline._onnx_dirname
-            elif options.runtime == InferenceRuntime.TRANSFORMERS:
-                # TODO: Transformers needs multiple repos, will not work with a single path
-                models_path = None
-            else:
-                models_path = artifacts_path
-
-            self.pipeline = DefaultTablePipeline(models_path, options.runtime)
+            self.pipeline = DefaultTablePipeline(artifacts_path, options.runtime)
 
             self.options = options
 
@@ -281,42 +240,27 @@ class CustomDoclingTableStructureModel(BaseTableStructureModel):
 
         draw = ImageDraw.Draw(image)
 
-        for table_element in tbl_list:
-            x0, y0, x1, y1 = table_element.cluster.bbox.as_tuple()
-            y0 *= scale_y
-            y1 *= scale_y
-            x0 *= scale_x
-            x1 *= scale_x
+        def scaled(bbox: BoundingBox) -> list[tuple[float, float]]:
+            x0, y0, x1, y1 = bbox.as_tuple()
+            return [(x0 * scale_x, y0 * scale_y), (x1 * scale_x, y1 * scale_y)]
 
-            draw.rectangle([(x0, y0), (x1, y1)], outline="red")
+        for table_element in tbl_list:
+            draw.rectangle(scaled(table_element.cluster.bbox), outline="red")
 
             for cell in table_element.cluster.cells:
-                x0, y0, x1, y1 = cell.rect.to_bounding_box().as_tuple()
-                x0 *= scale_x
-                x1 *= scale_x
-                y0 *= scale_y
-                y1 *= scale_y
-
-                draw.rectangle([(x0, y0), (x1, y1)], outline="green")
+                draw.rectangle(scaled(cell.rect.to_bounding_box()), outline="green")
 
             for tc in table_element.table_cells:
                 if tc.bbox is not None:
-                    x0, y0, x1, y1 = tc.bbox.as_tuple()
-                    x0 *= scale_x
-                    x1 *= scale_x
-                    y0 *= scale_y
-                    y1 *= scale_y
-
-                    if tc.column_header:
-                        width = 3
-                    else:
-                        width = 1
-                    draw.rectangle([(x0, y0), (x1, y1)], outline="blue", width=width)
+                    rect = scaled(tc.bbox)
+                    width = 3 if tc.column_header else 1
+                    draw.rectangle(rect, outline="blue", width=width)
                     draw.text(
-                        (x0 + 3, y0 + 3),
+                        (rect[0][0] + 3, rect[0][1] + 3),
                         text=f"{tc.start_row_offset_idx}, {tc.start_col_offset_idx}",
                         fill="black",
                     )
+
         if show:
             image.show()
         else:

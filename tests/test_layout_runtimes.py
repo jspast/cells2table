@@ -10,64 +10,30 @@ from cells2table.models.PaddlePaddle import (
     PaddlePaddleLayoutModel,
 )
 from cells2table.utils.inference import InferenceRuntime
-from tests.gt_utils import verify_classifieddetection
+from tests.gt_utils import UPDATE_GT, verify_detection
 
+# Ground-truth file stem -> model class
 MODELS: dict[str, type[PaddlePaddleLayoutModel]] = {
     "pp_doclayoutv3": PaddlePaddleDocLayoutV3Model,
     "pp_doclayoutv4": PaddlePaddleDocLayoutV4Model,
 }
 
 
-@pytest.fixture(params=MODELS.keys())
-def model_name(request: pytest.FixtureRequest) -> str:
-    return request.param
-
-
 @pytest.fixture
-def model_cls(model_name: str) -> type[PaddlePaddleLayoutModel]:
-    return MODELS[model_name]
+def test_image() -> NDArray:
+    return cv2.imread(Path(__file__).parent / "data" / "images" / "layout.png")  # ty:ignore[invalid-explicit-return]
 
 
-@pytest.fixture
-def test_file_path() -> Path:
-    return Path(__file__).parent / "data" / "images" / "layout.png"
-
-
-@pytest.fixture
-def test_image(test_file_path: Path) -> NDArray:
-    return cv2.imread(test_file_path)  # ty:ignore[invalid-explicit-return]
-
-
-@pytest.fixture
-def gt_file_path(model_name: str) -> Path:
-    return Path(__file__).parent / "data" / "gt" / f"{model_name}.json"
-
-
-def test_onnxruntime(
-    model_cls: type[PaddlePaddleLayoutModel],
-    test_image: NDArray,
-    gt_file_path: Path,
-) -> None:
-    model = model_cls(runtime=InferenceRuntime.ONNXRUNTIME)
+@pytest.mark.parametrize("runtime", list(InferenceRuntime))
+@pytest.mark.parametrize("model_name", MODELS.keys())
+def test_layout(model_name: str, runtime: InferenceRuntime, test_image: NDArray) -> None:
+    model = MODELS[model_name](runtime=runtime)
     result = model([test_image])
-    verify_classifieddetection(gt_file_path, result[0], key="detection")
 
-
-def test_opencv(
-    model_cls: type[PaddlePaddleLayoutModel],
-    test_image: NDArray,
-    gt_file_path: Path,
-) -> None:
-    model = model_cls(runtime=InferenceRuntime.OPENCV)
-    result = model([test_image])
-    verify_classifieddetection(gt_file_path, result[0], False, key="detection")
-
-
-def test_transformers(
-    model_cls: type[PaddlePaddleLayoutModel],
-    test_image: NDArray,
-    gt_file_path: Path,
-) -> None:
-    model = model_cls(runtime=InferenceRuntime.TRANSFORMERS)
-    result = model([test_image])
-    verify_classifieddetection(gt_file_path, result[0], False, key="detection")
+    # The ground truth comes from ONNX Runtime, the other runtimes are compared to it
+    verify_detection(
+        Path(__file__).parent / "data" / "gt" / f"{model_name}.json",
+        result[0],
+        UPDATE_GT and runtime == InferenceRuntime.ONNXRUNTIME,
+        with_class=True,
+    )

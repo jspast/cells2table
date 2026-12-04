@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 
 import cv2
 import numpy as np
@@ -28,6 +28,22 @@ def show_image(image: NDArray[np.uint8], window_title: str = "Image") -> None:
     cv2.destroyAllWindows()
 
 
+def _draw_box(
+    img: NDArray[np.uint8],
+    box: Iterable[float | np.floating],
+    label: str | None,
+    color: tuple[int, int, int],
+    thickness: int,
+) -> None:
+    """Draw a box with an optional label on its top-left corner, in place."""
+    left, top, right, bottom = (round(v) for v in box)
+
+    cv2.rectangle(img, (left, top), (right, bottom), color, thickness)
+
+    if label is not None:
+        cv2.putText(img, label, (left, top + 10), (128, 192, 0), cv2.FontFace("uni"), 14)
+
+
 def visualize_table(
     image: NDArray[np.uint8],
     table: Table,
@@ -48,21 +64,9 @@ def visualize_table(
     img = image.copy()
 
     for cell in table.cells:
-        cv2.rectangle(
-            img,
-            (round(cell.bbox.l), round(cell.bbox.t)),
-            (round(cell.bbox.r), round(cell.bbox.b)),
-            color,
-            thickness,
-        )
-
-        cv2.putText(
-            img,
-            f"{cell.row},{cell.col} : {cell.row_span},{cell.col_span}",
-            (round(cell.bbox.l), round(cell.bbox.t) + 10),
-            (128, 192, 0),
-            cv2.FontFace("uni"),
-            14,
+        label = f"{cell.row},{cell.col} : {cell.row_span},{cell.col_span}"
+        _draw_box(
+            img, (cell.bbox.l, cell.bbox.t, cell.bbox.r, cell.bbox.b), label, color, thickness
         )
 
     return img
@@ -82,28 +86,18 @@ def visualize_detections(
     Args:
         image: A cv2 BGR image.
         detections: The detections to draw on top of the image.
+        id2label: Mapping from class ID to the label to print.
         color: The color of the detection overlays.
         thickness: The thickness of the overlay lines.
     """
     img = image.copy()
 
     for det in detections:
-        cv2.rectangle(
-            img,
-            (round(det.bbox[0]), round(det.bbox[1])),
-            (round(det.bbox[2]), round(det.bbox[3])),
-            color,
-            thickness,
+        label = (
+            id2label[det.id]
+            if isinstance(det, ClassifiedDetection) and id2label is not None
+            else None
         )
-
-        if isinstance(det, ClassifiedDetection) and id2label is not None:
-            cv2.putText(
-                img,
-                id2label[det.id],
-                (round(det.bbox[0]), round(det.bbox[1]) + 10),
-                (128, 192, 0),
-                cv2.FontFace("uni"),
-                14,
-            )
+        _draw_box(img, det.bbox[:4], label, color, thickness)
 
     return img

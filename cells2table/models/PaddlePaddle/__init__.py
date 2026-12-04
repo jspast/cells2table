@@ -3,6 +3,7 @@ from .cell_detection import (
     PaddlePaddleWiredCellDetectionModel,
     PaddlePaddleWirelessCellDetectionModel,
 )
+from .detection import PaddlePaddleDetectionModel
 from .layout import (
     PaddlePaddleDocLayoutV3Model,
     PaddlePaddleDocLayoutV4Model,
@@ -12,6 +13,7 @@ from .table_classification import PaddlePaddleTableClassificationModel
 
 __all__ = [
     "PaddlePaddleCellDetectionModel",
+    "PaddlePaddleDetectionModel",
     "PaddlePaddleDocLayoutV3Model",
     "PaddlePaddleDocLayoutV4Model",
     "PaddlePaddleLayoutModel",
