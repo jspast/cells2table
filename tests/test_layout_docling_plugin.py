@@ -1,5 +1,6 @@
-"""Tests for layout Docling plugin."""
+"""Tests for layout Docling plugins."""
 
+import importlib
 import importlib.metadata as im
 from pathlib import Path
 
@@ -16,30 +17,53 @@ from docling.document_converter import (
 from cells2table.docling import (
     CustomDoclingLayoutModel,
     CustomDoclingLayoutOptions,
+    CustomDoclingPPDocLayoutV3Model,
+    CustomDoclingPPDocLayoutV4Model,
 )
-from cells2table.docling.layout import layout_engines
 
 from .gt_utils import verify_text
 
+PLUGINS: dict[str, type[CustomDoclingLayoutModel]] = {
+    "ppdoclayoutv3": CustomDoclingPPDocLayoutV3Model,
+    "ppdoclayoutv4": CustomDoclingPPDocLayoutV4Model,
+}
 
-def test_plugin_is_discoverable() -> None:
+
+@pytest.fixture(params=PLUGINS.keys())
+def plugin_name(request: pytest.FixtureRequest) -> str:
+    return request.param
+
+
+@pytest.fixture
+def model_cls(plugin_name: str) -> type[CustomDoclingLayoutModel]:
+    return PLUGINS[plugin_name]
+
+
+@pytest.fixture
+def options(model_cls: type[CustomDoclingLayoutModel]) -> CustomDoclingLayoutOptions:
+    return model_cls.get_options_type()()
+
+
+def test_plugin_is_discoverable(plugin_name: str) -> None:
     """Test that the plugin is registered via entry points."""
 
     entry_points = im.entry_points(group="docling")
     names = [ep.name for ep in entry_points]
-    assert "ppdoclayoutv3" in names, "Plugin 'ppdoclayoutv3' not found in entry points"
+    assert plugin_name in names, f"Plugin '{plugin_name}' not found in entry points"
 
 
-def test_model_initializes() -> None:
-    """Test that CustomDoclingTableStructureModel can be imported and initialized."""
-
-    options = CustomDoclingLayoutOptions()
+def test_model_initializes(
+    plugin_name: str,
+    model_cls: type[CustomDoclingLayoutModel],
+    options: CustomDoclingLayoutOptions,
+) -> None:
+    """Test that the layout model can be initialized from its options."""
 
     # Check that options instance has the 'kind' field
-    assert hasattr(options, "kind"), "CustomDoclingLayoutOptions must have a 'kind' field"
-    assert options.kind == "ppdoclayoutv3", f"Expected kind='ppdoclayoutv3', got '{options.kind}'"
+    assert hasattr(options, "kind"), f"{type(options).__name__} must have a 'kind' field"
+    assert options.kind == plugin_name, f"Expected kind='{plugin_name}', got '{options.kind}'"
 
-    model = CustomDoclingLayoutModel(
+    model = model_cls(
         artifacts_path=None,
         options=options,
         accelerator_options=AcceleratorOptions(),
@@ -47,20 +71,22 @@ def test_model_initializes() -> None:
     assert model.options == options
 
 
-def test_table_structure_engines_factory() -> None:
+def test_layout_engines_factory(
+    plugin_name: str, model_cls: type[CustomDoclingLayoutModel]
+) -> None:
     """Test that the plugin factory returns the model."""
 
-    engines = layout_engines()
+    entry_point = next(ep for ep in im.entry_points(group="docling") if ep.name == plugin_name)
+    engines = importlib.import_module(entry_point.value).layout_engines()
     assert "layout_engines" in engines
-    assert len(engines["layout_engines"]) == 1
-    assert engines["layout_engines"][0] is CustomDoclingLayoutModel
+    assert engines["layout_engines"] == [model_cls]
 
 
 @pytest.fixture
-def pipeline_options() -> PipelineOptions:
+def pipeline_options(options: CustomDoclingLayoutOptions) -> PipelineOptions:
     return PdfPipelineOptions(
         allow_external_plugins=True,
-        layout_options=CustomDoclingLayoutOptions(),
+        layout_options=options,
         do_ocr=False,
     )
 
@@ -81,8 +107,8 @@ def test_file_path() -> Path:
 
 
 @pytest.fixture
-def gt_file_path() -> Path:
-    return Path(__file__).parent / "data" / "gt" / "layout.md"
+def gt_file_path(plugin_name: str) -> Path:
+    return Path(__file__).parent / "data" / "gt" / f"{plugin_name.replace('pp', 'pp_', 1)}.md"
 
 
 def test_conversion(converter: DocumentConverter, test_file_path: Path, gt_file_path: Path) -> None:

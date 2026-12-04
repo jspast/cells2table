@@ -23,6 +23,7 @@ If cells2table is properly installed, it should show some plugins:
 ┃          Name ┃ Plugin        ┃ Package     ┃
 ┡━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━┩
 │ ppdoclayoutv3 │ ppdoclayoutv3 │ cells2table │
+│ ppdoclayoutv4 │ ppdoclayoutv4 │ cells2table │
 └───────────────┴───────────────┴─────────────┘
           Available table engines
 ┏━━━━━━━━━━━━━┳━━━━━━━━━━━━━┳━━━━━━━━━━━━━┓
@@ -32,10 +33,12 @@ If cells2table is properly installed, it should show some plugins:
 └─────────────┴─────────────┴─────────────┘
 ```
 
+Each layout plugin runs a different model: `ppdoclayoutv3` ([PP-DocLayoutV3](../models/pp_doclayoutv3.md)) and `ppdoclayoutv4` ([PP-DocLayoutV4](../models/pp_doclayoutv4.md)).
+
 Those plugins can then be used easily:
 
 ``` sh
-docling --allow-external-plugins --table-structure-engine=cells2table --layout-engine=ppdoclayoutv3 <source>
+docling --allow-external-plugins --table-structure-engine=cells2table --layout-engine=ppdoclayoutv4 <source>
 ```
 
 ## Python
@@ -52,13 +55,13 @@ from docling.document_converter import (
 )
 
 from cells2table.docling import (
-    CustomDoclingLayoutOptions,
+    CustomDoclingPPDocLayoutV4Options,
     CustomDoclingTableStructureOptions,
 )
 
 pipeline_options = PdfPipelineOptions(
     allow_external_plugins=True,
-    layout_options=CustomDoclingLayoutOptions(),
+    layout_options=CustomDoclingPPDocLayoutV4Options(),
     table_structure_options=CustomDoclingTableStructureOptions(),
 )
 

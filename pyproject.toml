@@ -1,6 +1,6 @@
 [project]
 name = "cells2table"
-version = "0.6.1"
+version = "0.7.0"
 description = "Table image parsing with cell detection models"
 readme = "README.md"
 requires-python = ">=3.12,<4.0"
@@ -25,7 +25,8 @@ cells2table-download = "cells2table.cli:download"
 
 [project.entry-points.docling]
 cells2table = "cells2table.docling.table"
-ppdoclayoutv3 = "cells2table.docling.layout"
+ppdoclayoutv3 = "cells2table.docling.pp_doclayoutv3"
+ppdoclayoutv4 = "cells2table.docling.pp_doclayoutv4"
 
 [project.optional-dependencies]
 huggingface = ["huggingface-hub >=0.36.0,<3.0.0"]

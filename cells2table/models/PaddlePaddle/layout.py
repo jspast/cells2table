@@ -1,4 +1,5 @@
 import logging
+from abc import abstractmethod
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import ClassVar, override
@@ -18,9 +19,10 @@ logger = logging.getLogger(__name__)
 class PaddlePaddleLayoutModel(
     ClassifiedDetectionModel, ONNXRuntimeModel, OpenCVModel, TransformersModel
 ):
-    """Layout detection model from PaddlePaddle.
+    """Base class for PaddlePaddle's PP-DocLayout family of layout detection models.
 
-    OpenCV fails to run the ONNX model as of Aug 2026.
+    Subclasses define where the weights are downloaded from and how to decode the boxes from the
+    raw ONNX output (`_onnx_boxes`).
     """
 
     _max_detections = 300
@@ -29,18 +31,8 @@ class PaddlePaddleLayoutModel(
     _onnx_input_names = ("im_shape", "image", "scale_factor")
     _onnx_output_names = ("fetch_name_0", "fetch_name_1")
 
-    _onnx_repo: ClassVar[str] = "PaddlePaddle/PP-DocLayoutV3_onnx"
-    _onnx_path: ClassVar[str] = "inference.onnx"
-    _onnx_download_options: ClassVar[list[DownloadOption]] = [
-        DownloadOption(DownloadPlatform.HUGGINGFACE, _onnx_repo, (_onnx_path,)),
-    ]
-    _onnx_dirname = "PaddlePaddle--PP-DocLayoutV3_onnx"
-
-    _transformers_repo: ClassVar[str] = "PaddlePaddle/PP-DocLayoutV3_safetensors"
-    _transformers_download_options: ClassVar[list[DownloadOption]] = [
-        DownloadOption(DownloadPlatform.HUGGINGFACE, _transformers_repo),
-    ]
-    _transformers_dirname = "PaddlePaddle--PP-DocLayoutV3_safetensors"
+    _onnx_dirname: ClassVar[str]
+    _transformers_dirname: ClassVar[str]
 
     id2label: ClassVar[dict[int, str]] = {
         0: "abstract",
@@ -96,10 +88,10 @@ class PaddlePaddleLayoutModel(
     def _transformers_init(self, model_path: Path | str | None = None) -> None:
         super()._transformers_init(model_path=model_path)
 
-        from transformers import PPDocLayoutV3ForObjectDetection, PPDocLayoutV3ImageProcessor
+        from transformers import AutoImageProcessor, AutoModelForObjectDetection
 
-        self._transformers_model = PPDocLayoutV3ForObjectDetection.from_pretrained(self.model_path)
-        self._transformers_processor = PPDocLayoutV3ImageProcessor.from_pretrained(self.model_path)
+        self._transformers_model = AutoModelForObjectDetection.from_pretrained(self.model_path)
+        self._transformers_processor = AutoImageProcessor.from_pretrained(self.model_path)
 
     def __call__(
         self,
@@ -117,6 +109,19 @@ class PaddlePaddleLayoutModel(
             out[i] = resized.transpose(2, 0, 1) * (1.0 / 255.0)
 
         return out
+
+    @staticmethod
+    @abstractmethod
+    def _onnx_boxes(detections: NDArray) -> NDArray:
+        """Extract boxes from raw ONNX detections.
+
+        Args:
+            detections: Raw detections, one row per detection, with the class id and score in the
+                first two columns.
+
+        Returns:
+            Boxes as an (N, 4) array of [x_min, y_min, x_max, y_max].
+        """
 
     @classmethod
     def _onnx_postprocess(
@@ -142,7 +147,7 @@ class PaddlePaddleLayoutModel(
             sx, sy = scale_factors[i]
             ids = c[:, 0]
             scores = c[:, 1]
-            boxes = c[:, 2:]
+            boxes = cls._onnx_boxes(c)
             boxes[:, [0, 2]] *= sy
             boxes[:, [1, 3]] *= sx
 
@@ -220,7 +225,7 @@ class PaddlePaddleLayoutModel(
         logger.debug("Started preprocessing")
 
         inputs = self._transformers_processor(
-            images=input,  # ty:ignore[invalid-argument-type]
+            images=input,
             return_tensors="pt",
         ).to(self._transformers_model.device)
 
@@ -247,3 +252,53 @@ class PaddlePaddleLayoutModel(
         logger.debug("Done postprocessing")
 
         return generators
+
+
+class PaddlePaddleDocLayoutV3Model(PaddlePaddleLayoutModel):
+    """PP-DocLayoutV3 layout detection model from PaddlePaddle."""
+
+    _onnx_repo: ClassVar[str] = "PaddlePaddle/PP-DocLayoutV3_onnx"
+    _onnx_path: ClassVar[str] = "inference.onnx"
+    _onnx_download_options: ClassVar[list[DownloadOption]] = [
+        DownloadOption(DownloadPlatform.HUGGINGFACE, _onnx_repo, (_onnx_path,)),
+    ]
+    _onnx_dirname = "PaddlePaddle--PP-DocLayoutV3_onnx"
+
+    _transformers_repo: ClassVar[str] = "PaddlePaddle/PP-DocLayoutV3_safetensors"
+    _transformers_download_options: ClassVar[list[DownloadOption]] = [
+        DownloadOption(DownloadPlatform.HUGGINGFACE, _transformers_repo),
+    ]
+    _transformers_dirname = "PaddlePaddle--PP-DocLayoutV3_safetensors"
+
+    @staticmethod
+    @override
+    def _onnx_boxes(detections: NDArray) -> NDArray:
+        # Columns: class id, score, x_min, y_min, x_max, y_max, reading order
+        return detections[:, 2:6]
+
+
+class PaddlePaddleDocLayoutV4Model(PaddlePaddleLayoutModel):
+    """PP-DocLayoutV4 layout detection model from PaddlePaddle.
+
+    The model predicts quadrilaterals, which are converted to their enclosing boxes.
+    """
+
+    _onnx_repo: ClassVar[str] = "PaddlePaddle/PP-DocLayoutV4_onnx"
+    _onnx_path: ClassVar[str] = "inference.onnx"
+    _onnx_download_options: ClassVar[list[DownloadOption]] = [
+        DownloadOption(DownloadPlatform.HUGGINGFACE, _onnx_repo, (_onnx_path,)),
+    ]
+    _onnx_dirname = "PaddlePaddle--PP-DocLayoutV4_onnx"
+
+    _transformers_repo: ClassVar[str] = "PaddlePaddle/PP-DocLayoutV4_safetensors"
+    _transformers_download_options: ClassVar[list[DownloadOption]] = [
+        DownloadOption(DownloadPlatform.HUGGINGFACE, _transformers_repo),
+    ]
+    _transformers_dirname = "PaddlePaddle--PP-DocLayoutV4_safetensors"
+
+    @staticmethod
+    @override
+    def _onnx_boxes(detections: NDArray) -> NDArray:
+        # Columns: class id, score, then the (x, y) of the four corners, clockwise from top-left
+        corners = detections[:, 2:10].reshape(-1, 4, 2)
+        return np.concatenate((corners.min(axis=1), corners.max(axis=1)), axis=1)

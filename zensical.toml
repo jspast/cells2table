@@ -17,7 +17,7 @@ nav = [
   { "Get started" = "index.md" },
   { "Usage" = ["usage/docling.md", "usage/cli.md"] },
   { "Concepts" = ["concepts/inference_runtimes.md", "concepts/download_options.md"] },
-  { "Models" = ["models/pp_lcnet_table_cls.md", "models/pp_rtdetr_table_cell_det.md", "models/pp_doclayoutv3.md"] },
+  { "Models" = ["models/pp_lcnet_table_cls.md", "models/pp_rtdetr_table_cell_det.md", "models/pp_doclayoutv3.md", "models/pp_doclayoutv4.md"] },
   { "Pipelines" = ["pipelines/pp_table_classification_detection.md"] },
 ]
 
