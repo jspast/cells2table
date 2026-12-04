@@ -53,6 +53,12 @@ build-backend = "flit_core.buildapi"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Deprecation warnings raised by docling's own use of its deprecated options
+filterwarnings = [
+  "ignore:`force_full_page_ocr` is deprecated:DeprecationWarning",
+  "ignore:This field is deprecated. Use `generate_page_images=True`:DeprecationWarning",
+  "ignore::DeprecationWarning:docling.models.stages.ocr.rapid_ocr_model",
+]
 
 [tool.ruff]
 line-length = 100
@@ -69,6 +75,10 @@ conflicts = [
     { extra = "opencv" },
   ]
 ]
+# docling (via rapidocr) depends on opencv-python-headless, which would overwrite the cv2 module
+# of opencv-python in the dev environment and break the CLI's image window. Never install it here;
+# rapidocr works with opencv-python too. This does not affect the published package.
+override-dependencies = ["opencv-python-headless; sys_platform == 'never'"]
 
 [tool.uv.sources]
 torch = { index = "torch_cpu" }

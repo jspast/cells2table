@@ -2,6 +2,8 @@ from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any
 
+from cells2table.utils.inference import InferenceRuntime
+
 
 class BasePipeline(ABC):
     """Base interface for pipelines.
@@ -10,11 +12,16 @@ class BasePipeline(ABC):
     """
 
     @abstractmethod
-    def __init__(self, models_path: Path | str | None = None) -> None:
+    def __init__(
+        self,
+        models_path: Path | str | None = None,
+        runtime: InferenceRuntime | None = None,
+    ) -> None:
         """Initialize pipeline models.
 
         Args:
             models_path: Path to directory containing model weights.
+            runtime: Inference runtime. If None, it is selected automatically.
         """
 
     @abstractmethod

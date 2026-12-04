@@ -1,5 +1,4 @@
 import logging
-import os
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Annotated, ClassVar
@@ -20,6 +19,7 @@ try:
 except ImportError:
     raise ImportError("docling is not installed. Unable to initialize plugin.")
 
+from cells2table.docling.options import ConfidenceThresholdOptions
 from cells2table.models.PaddlePaddle import PaddlePaddleLayoutModel
 from cells2table.models.tasks import ClassifiedDetection
 from cells2table.utils.inference import InferenceRuntime, select_inference_runtime
@@ -27,24 +27,12 @@ from cells2table.utils.inference import InferenceRuntime, select_inference_runti
 _log = logging.getLogger(__name__)
 
 
-def _confidence_threshold_field(env_var: str | None = None):
-    """Confidence threshold field, defaulting to 0.5 or the value of `env_var`, if set."""
-    return Field(
-        default_factory=lambda: float(os.environ.get(env_var, "0.5")) if env_var else 0.5,
-        ge=0.0,
-        le=1.0,
-        description="Minimum confidence score to keep a layout detection.",
-    )
-
-
-class CustomDoclingLayoutOptions(BaseLayoutOptions):
+class CustomDoclingLayoutOptions(ConfidenceThresholdOptions, BaseLayoutOptions):
     """Base options for the PP-DocLayout layout engines."""
-
-    confidence_threshold: float = _confidence_threshold_field()
 
     runtime: Annotated[
         InferenceRuntime,
-        Field(description="Inference runtime to use. Defaults to Transformers, if available."),
+        Field(description="Inference runtime to use. Defaults to the first available one."),
     ] = Field(
         default_factory=lambda: select_inference_runtime(
             PaddlePaddleLayoutModel.supported_inference_runtimes()
@@ -56,6 +44,7 @@ class CustomDoclingLayoutModel(BaseLayoutModel):
     """Base Docling layout engine for the PP-DocLayout models."""
 
     _model_cls: ClassVar[type[PaddlePaddleLayoutModel]]
+    _options_cls: ClassVar[type[CustomDoclingLayoutOptions]]
 
     id2label: ClassVar[dict[int, DocItemLabel]] = {
         0: DocItemLabel.TEXT,
@@ -96,29 +85,13 @@ class CustomDoclingLayoutModel(BaseLayoutModel):
         **kwargs,
     ) -> None:
         self.options = options
-
-        if artifacts_path is None:
-            models_path = None
-        elif (
-            options.runtime != InferenceRuntime.TRANSFORMERS
-            and (artifacts_path / self._model_cls._onnx_dirname).exists()
-        ):
-            models_path = artifacts_path / self._model_cls._onnx_dirname
-        elif (
-            options.runtime == InferenceRuntime.TRANSFORMERS
-            and (artifacts_path / self._model_cls._transformers_dirname).exists()
-        ):
-            models_path = artifacts_path / self._model_cls._transformers_dirname
-        else:
-            models_path = artifacts_path
-
-        self.model = self._model_cls(models_path, options.runtime)
+        self.model = self._model_cls(artifacts_path, options.runtime)
 
         self.scale = 2.0  # Scale up layout input images to 144 dpi
 
     @classmethod
     def get_options_type(cls) -> type[CustomDoclingLayoutOptions]:
-        raise NotImplementedError("Subclasses must return their options type")
+        return cls._options_cls
 
     def predict_layout(
         self,

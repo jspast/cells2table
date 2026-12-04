@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 
@@ -57,7 +57,7 @@ class DetectionModel(BaseModel, ABC):
         self,
         input: Any,
         conf_threshold: float = 0.5,
-    ) -> list[Iterator[Detection]]:
+    ) -> Sequence[Iterator[Detection]]:
         """Run detection inference.
 
         Args:
@@ -69,15 +69,21 @@ class DetectionModel(BaseModel, ABC):
         """
 
 
-class ClassifiedDetectionModel(BaseModel, ABC):
-    """Base interface for detection models with class labels."""
+class ClassifiedDetectionModel(DetectionModel, ABC):
+    """Base interface for detection models with class labels.
+
+    Attributes:
+        id2label: Mapping from class ID to human-readable label.
+    """
+
+    id2label: ClassVar[dict[int, str]]
 
     @abstractmethod
     def __call__(
         self,
         input: Any,
         conf_threshold: float = 0.5,
-    ) -> list[Iterator[ClassifiedDetection]]:
+    ) -> Sequence[Iterator[ClassifiedDetection]]:
         """Run detection inference with classification.
 
         Args:

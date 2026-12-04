@@ -1,13 +1,14 @@
 import logging
 from abc import ABC, abstractmethod
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from cells2table.datamodels import Table
 from cells2table.models.tasks import ClassificationModel, DetectionModel
 from cells2table.models.tasks.detection import Detection, filter_detections
 from cells2table.pipelines.base import BasePipeline
+from cells2table.utils.inference import InferenceRuntime
 
 logger = logging.getLogger(__name__)
 
@@ -24,16 +25,37 @@ class ClassificationDetectionPipeline(BasePipeline, ABC):
         detection_models: List of detection models.
     """
 
+    _classification_model_cls: ClassVar[type[ClassificationModel]]
+    _detection_model_classes: ClassVar[tuple[type[DetectionModel], ...]]
+
     classification_model: ClassificationModel
     detection_models: list[DetectionModel]
 
-    @abstractmethod
-    def __init__(self, models_path: Path | str | None = None) -> None:
+    def __init__(
+        self,
+        models_path: Path | str | None = None,
+        runtime: InferenceRuntime | None = None,
+    ) -> None:
         """Initialize the pipeline models.
 
         Args:
-            models_path: Path to directory containing model weights.
+            models_path: Directory with the weights of the models, each in a subdirectory named
+                after its repository. If None, the weights are downloaded.
+            runtime: Inference runtime. If None, it is selected automatically.
         """
+        self.classification_model = self._classification_model_cls(models_path, runtime)
+        self.detection_models = [cls(models_path, runtime) for cls in self._detection_model_classes]
+
+    @classmethod
+    def download(cls, runtime: InferenceRuntime, local_dir: Path | str | None = None) -> None:
+        """Download the weights of all the pipeline models.
+
+        Args:
+            runtime: Inference runtime the weights are for.
+            local_dir: Directory to download to. If None, the download platform's cache is used.
+        """
+        for model_cls in (cls._classification_model_cls, *cls._detection_model_classes):
+            model_cls.download(runtime, local_dir)
 
     def __call__(
         self, input: Sequence[Any], conf_threshold: float = 0.5, **kwargs
@@ -47,34 +69,25 @@ class ClassificationDetectionPipeline(BasePipeline, ABC):
         Returns:
             Iterable of Table objects with computed structure.
         """
+        model_idxs = []
 
-        cls_images = [[] for _ in self.classification_model.id2label]
-        cls_detections = [[] for _ in self.classification_model.id2label]
-        cls_current_idx = [0 for _ in self.classification_model.id2label]
-
-        cls_result = self.classification_model(input)
-
-        # Run the classification model for each image
-        for i, (img, p) in enumerate(zip(input, cls_result)):
-            cls_images[self.assigned_model_idx(p.id)].append(img)
+        for i, c in enumerate(self.classification_model(input)):
             logger.info(
                 "Image %d classified as '%s' with %.4f confidence",
                 i,
-                self.classification_model.id2label[p.id],
-                p.confidence,
+                self.classification_model.id2label[c.id],
+                c.confidence,
             )
+            model_idxs.append(self.assigned_model_idx(c.id))
 
-        # Run the detection model for each image
-        for i in range(len(self.classification_model.id2label)):
-            if len(cls_images[i]):
-                cls_detections[i] = self.detection_models[i](cls_images[i], conf_threshold)
+        # Run each detection model on the images assigned to it
+        detections: list[Iterator[Iterator[Detection]]] = []
+        for model_idx, model in enumerate(self.detection_models):
+            images = [img for img, idx in zip(input, model_idxs) if idx == model_idx]
+            detections.append(iter(model(images, conf_threshold) if images else []))
 
-        # Combine results
-        for i in range(len(cls_result)):
-            model_idx = self.assigned_model_idx(cls_result[i].id)
-            cells_det = cls_detections[model_idx][cls_current_idx[model_idx]]
-            cls_current_idx[model_idx] += 1
-            yield Table.from_detections(cells_det)
+        for model_idx in model_idxs:
+            yield Table.from_detections(next(detections[model_idx]))
 
     def debug(
         self,
@@ -102,12 +115,11 @@ class ClassificationDetectionPipeline(BasePipeline, ABC):
         else:
             model_idx = detection_model_idx
 
-        d = self.detection_models[model_idx]([image], 0.0)[0]
-        d_list = list(d)
+        detections = list(self.detection_models[model_idx]([image], 0.0)[0])
 
-        t = Table.from_detections(filter_detections(d, 0.5))
+        table = Table.from_detections(filter_detections(detections, 0.5))
 
-        return t, d_list
+        return table, detections
 
     @staticmethod
     @abstractmethod
