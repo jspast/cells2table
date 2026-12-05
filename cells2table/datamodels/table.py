@@ -86,6 +86,9 @@ class Table:
         Returns:
             Number of positions along the axis.
         """
+        if not self.cells:
+            return 0
+
         spos = None  # Spatial position
         lpos = 0  # Logical position
         spanning: list[Cell] = []
