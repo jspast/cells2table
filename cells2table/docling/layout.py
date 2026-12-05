@@ -22,6 +22,7 @@ except ImportError:
 from cells2table.docling.options import ConfidenceThresholdOptions
 from cells2table.models.PaddlePaddle import PaddlePaddleLayoutModel
 from cells2table.models.tasks import ClassifiedDetection
+from cells2table.utils.image import rgb_to_bgr
 from cells2table.utils.inference import InferenceRuntime, select_inference_runtime
 
 _log = logging.getLogger(__name__)
@@ -112,7 +113,7 @@ class CustomDoclingLayoutModel(BaseLayoutModel):
             if page_image is None:
                 continue
 
-            page_images.append(np.asarray(page_image))
+            page_images.append(rgb_to_bgr(np.asarray(page_image)))
 
         if len(page_images) == 0:
             return []

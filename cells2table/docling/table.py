@@ -25,8 +25,8 @@ except ImportError:
 from cells2table.datamodels import Table as PluginTable
 from cells2table.docling.options import ConfidenceThresholdOptions
 from cells2table.pipelines import DefaultTablePipeline
+from cells2table.utils.image import rgb_to_bgr
 from cells2table.utils.inference import InferenceRuntime
-from cells2table.utils.visualize import rgb_to_bgr
 
 
 def _match_texts(

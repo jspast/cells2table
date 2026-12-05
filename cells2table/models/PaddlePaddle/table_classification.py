@@ -8,6 +8,7 @@ from numpy.typing import NDArray
 
 from cells2table.models.runtimes import ONNXRuntimeModel, OpenCVModel, TransformersModel
 from cells2table.models.tasks import Classification, ClassificationModel
+from cells2table.utils.image import bgr_to_rgb
 
 logger = logging.getLogger(__name__)
 
@@ -40,13 +41,19 @@ class PaddlePaddleTableClassificationModel(
 
     @classmethod
     def _onnx_preprocess(cls, input: Sequence[NDArray[np.uint8]]) -> NDArray:
-        """PP-LCNet image preprocessing pipeline.
+        """PP-LCNet image preprocessing pipeline, matching PaddleX.
+
+        The image is resized by its shorter edge with OpenCV's bilinear interpolation,
+        center-cropped, converted to RGB and normalized with the ImageNet mean and std.
+
+        The Transformers image processor differs from PaddleX: it resizes with an antialiased
+        bilinear interpolation, which changes the confidence noticeably.
 
         Args:
             input: Sequence of HxWxC uint8 images (C=3, assumed BGR).
 
         Output:
-            list of CxHxW float32 tensors (BGR order), normalized with PP-LCNet mean/std.
+            list of CxHxW float32 tensors (RGB order), normalized with PP-LCNet mean/std.
         """
         resize_short = 256  # shorter edge after resize
         crop_size = 224  # center crop size
@@ -66,12 +73,14 @@ class PaddlePaddleTableClassificationModel(
             h, w = img.shape[:2]
             scale = resize_short / min(h, w)
             new_size = (round(w * scale), round(h * scale))
-            resized = cv2.resize(img, new_size, interpolation=cv2.INTER_LINEAR)
+            resized = np.asarray(
+                cv2.resize(img, new_size, interpolation=cv2.INTER_LINEAR), dtype=np.uint8
+            )
 
             # Center-crop
             top = (new_size[1] - crop_size) // 2
             left = (new_size[0] - crop_size) // 2
-            cropped = resized[top : top + crop_size, left : left + crop_size]
+            cropped = bgr_to_rgb(resized[top : top + crop_size, left : left + crop_size])
 
             out[i] = (
                 cropped.transpose(2, 0, 1).astype(np.float32) / 255.0 - mean[:, None, None]
@@ -105,6 +114,7 @@ class PaddlePaddleTableClassificationModel(
 
         import torch.nn.functional as F
 
+        # The image processor expects BGR images, and converts them to RGB
         inputs = self._transformers_processor(images=input, return_tensors="pt").to(
             self._transformers_model.device
         )

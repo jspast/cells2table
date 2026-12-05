@@ -30,10 +30,10 @@ def test_layout(model_name: str, runtime: InferenceRuntime, test_image: NDArray)
     model = MODELS[model_name](runtime=runtime)
     result = model([test_image])
 
-    # The ground truth comes from ONNX Runtime, the other runtimes are compared to it
+    # The ground truth comes from Transformers, the other runtimes are compared to it
     verify_detection(
         Path(__file__).parent / "data" / "gt" / f"{model_name}.json",
         result[0],
-        UPDATE_GT and runtime == InferenceRuntime.ONNXRUNTIME,
+        UPDATE_GT and runtime == InferenceRuntime.TRANSFORMERS,
         with_class=True,
     )
