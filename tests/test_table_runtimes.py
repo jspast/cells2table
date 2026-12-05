@@ -20,8 +20,8 @@ def pipeline(request: pytest.FixtureRequest) -> ClassificationDetectionPipeline:
 
 @pytest.fixture
 def update_gt(pipeline: ClassificationDetectionPipeline) -> bool:
-    # The ground truth comes from ONNX Runtime, the other runtimes are compared to it
-    return UPDATE_GT and pipeline.classification_model.runtime == InferenceRuntime.ONNXRUNTIME
+    # The ground truth comes from Transformers, the other runtimes are compared to it
+    return UPDATE_GT and pipeline.classification_model.runtime == InferenceRuntime.TRANSFORMERS
 
 
 @pytest.fixture
@@ -40,13 +40,8 @@ def test_classification(
     gt_file_path: Path,
     update_gt: bool,
 ) -> None:
-    model = pipeline.classification_model
-    result = model([test_image])
-
-    # Transformers' image processor resizes without keeping the aspect ratio, unlike the ONNX
-    # preprocessing, so only the predicted class is comparable
-    check_confidence = model.runtime != InferenceRuntime.TRANSFORMERS
-    verify_classification(gt_file_path, result[0], update_gt, check_confidence=check_confidence)
+    result = pipeline.classification_model([test_image])
+    verify_classification(gt_file_path, result[0], update_gt)
 
 
 @pytest.mark.parametrize("model_idx", DETECTION_KEYS.keys())

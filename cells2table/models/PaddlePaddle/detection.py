@@ -8,6 +8,7 @@ from numpy.typing import NDArray
 
 from cells2table.models.runtimes import ONNXRuntimeModel, OpenCVModel, TransformersModel
 from cells2table.models.tasks import ClassifiedDetection, ClassifiedDetectionModel
+from cells2table.utils.image import bgr_to_rgb
 
 logger = logging.getLogger(__name__)
 
@@ -16,6 +17,8 @@ class PaddlePaddleDetectionModel(
     ClassifiedDetectionModel, ONNXRuntimeModel, OpenCVModel, TransformersModel
 ):
     """Base class for PaddlePaddle's DETR-based detection models (RT-DETR, PP-DocLayout).
+
+    Input images are BGR, like the rest of the library, but the models expect RGB.
 
     The ONNX models take the original image shapes, the resized images and the scale factors.
     They return the detections of all images, one per row, followed by the number of detections
@@ -63,7 +66,7 @@ class PaddlePaddleDetectionModel(
         out = np.empty((len(input), 3, *cls._input_shape), dtype=np.float32)
 
         for i, img in enumerate(input):
-            resized = cv2.resize(img, cls._input_shape, interpolation=cv2.INTER_CUBIC)
+            resized = cv2.resize(bgr_to_rgb(img), cls._input_shape, interpolation=cv2.INTER_CUBIC)
             out[i] = resized.transpose(2, 0, 1) * (1.0 / 255.0)
 
         return out
@@ -121,7 +124,8 @@ class PaddlePaddleDetectionModel(
     ) -> list[Iterator[ClassifiedDetection]]:
         logger.debug("Started preprocessing")
 
-        inputs = self._transformers_processor(images=input, return_tensors="pt").to(
+        images = [bgr_to_rgb(img) for img in input]
+        inputs = self._transformers_processor(images=images, return_tensors="pt").to(
             self._transformers_model.device
         )
 

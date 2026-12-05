@@ -8,8 +8,14 @@ from cells2table.models.tasks import Classification, ClassifiedDetection, Detect
 
 UPDATE_GT = bool(int(getenv("CELLS2TABLE_UPDATE_GT", "0")))
 
-# Absolute tolerance for confidence results
-CONFIDENCE_TOLERANCE = 0.005
+# Absolute tolerance for confidence results. The ONNX preprocessing of PP-DocLayoutV3 clips
+# bicubic overshoot (like PaddleX) while its Transformers image processor does not.
+CONFIDENCE_TOLERANCE = 0.01
+
+# Absolute tolerance for classification confidence. The ONNX preprocessing of PP-LCNet resizes
+# with OpenCV's bilinear interpolation (like PaddleX), while its Transformers image processor
+# uses an antialiased bilinear interpolation.
+CLASSIFICATION_CONFIDENCE_TOLERANCE = 0.1
 
 # Absolute tolerance for positional results in pixels
 POSITION_TOLERANCE = 1
@@ -45,7 +51,6 @@ def verify_classification(
     result: Classification,
     update_gt: bool = UPDATE_GT,
     key: str = "classification",
-    check_confidence: bool = True,
 ) -> None:
     if update_gt:
         res = {"class": result.id, "confidence": round(float(result.confidence), 4)}
@@ -55,8 +60,7 @@ def verify_classification(
         gt = _read_gt_json(gt_file_path, key)
 
         assert gt["class"] == result.id
-        if check_confidence:
-            assert abs(gt["confidence"] - result.confidence) < CONFIDENCE_TOLERANCE
+        assert abs(gt["confidence"] - result.confidence) < CLASSIFICATION_CONFIDENCE_TOLERANCE
 
 
 def verify_detection(
