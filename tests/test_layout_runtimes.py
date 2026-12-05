@@ -1,6 +1,6 @@
 from pathlib import Path
 
-import cv2
+import numpy as np
 import pytest
 from numpy.typing import NDArray
 
@@ -9,6 +9,7 @@ from cells2table.models.PaddlePaddle import (
     PaddlePaddleDocLayoutV4Model,
     PaddlePaddleLayoutModel,
 )
+from cells2table.utils.image import read_image
 from cells2table.utils.inference import InferenceRuntime
 from tests.gt_utils import UPDATE_GT, verify_detection
 
@@ -20,8 +21,8 @@ MODELS: dict[str, type[PaddlePaddleLayoutModel]] = {
 
 
 @pytest.fixture
-def test_image() -> NDArray:
-    return cv2.imread(Path(__file__).parent / "data" / "images" / "layout.png")  # ty:ignore[invalid-explicit-return]
+def test_image() -> NDArray[np.uint8]:
+    return read_image(Path(__file__).parent / "data" / "images" / "layout.png")
 
 
 @pytest.mark.parametrize("runtime", list(InferenceRuntime))
