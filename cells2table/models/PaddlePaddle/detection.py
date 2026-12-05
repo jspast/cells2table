@@ -67,7 +67,7 @@ class PaddlePaddleDetectionModel(
 
         for i, img in enumerate(input):
             resized = cv2.resize(bgr_to_rgb(img), cls._input_shape, interpolation=cv2.INTER_CUBIC)
-            out[i] = resized.transpose(2, 0, 1) * (1.0 / 255.0)
+            np.multiply(resized.transpose(2, 0, 1), np.float32(1.0 / 255.0), out=out[i])
 
         return out
 
