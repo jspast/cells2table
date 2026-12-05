@@ -1,5 +1,6 @@
 from abc import ABC
 from collections.abc import Sequence
+from typing import cast
 
 from numpy.typing import NDArray
 
@@ -39,9 +40,11 @@ class ONNXRuntimeModel(ONNXModel, ABC):
         self._run = self._onnx_run
 
     def _onnxruntime_infer(self, inputs: Sequence[NDArray]) -> list[NDArray]:
-        return self._onnxruntime_session.run(
+        # The models only have dense tensor outputs, which ONNX Runtime returns as arrays
+        outputs = self._onnxruntime_session.run(
             self._onnx_output_names, dict(zip(self._onnx_input_names, inputs))
-        )  # ty:ignore[invalid-explicit-return]
+        )
+        return cast(list[NDArray], outputs)
 
     @classmethod
     def supported_inference_runtimes(cls) -> list[InferenceRuntime]:

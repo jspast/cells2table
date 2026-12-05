@@ -1,11 +1,12 @@
 from pathlib import Path
 
-import cv2
+import numpy as np
 import pytest
 from numpy.typing import NDArray
 
 from cells2table.pipelines import DefaultTablePipeline
 from cells2table.pipelines.classification_detection import ClassificationDetectionPipeline
+from cells2table.utils.image import read_image
 from cells2table.utils.inference import InferenceRuntime
 from tests.gt_utils import UPDATE_GT, verify_classification, verify_detection
 
@@ -25,8 +26,8 @@ def update_gt(pipeline: ClassificationDetectionPipeline) -> bool:
 
 
 @pytest.fixture
-def test_image() -> NDArray:
-    return cv2.imread(Path(__file__).parent / "data" / "images" / "wired.png")  # ty:ignore[invalid-explicit-return]
+def test_image() -> NDArray[np.uint8]:
+    return read_image(Path(__file__).parent / "data" / "images" / "wired.png")
 
 
 @pytest.fixture
