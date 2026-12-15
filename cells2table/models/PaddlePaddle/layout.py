@@ -58,7 +58,7 @@ class PaddlePaddleDocLayoutV4Model(PaddlePaddleLayoutModel):
     The model predicts quadrilaterals, which are converted to their enclosing boxes.
     """
 
-    _onnx_repo = "PaddlePaddle/PP-DocLayoutV4_onnx"
+    _onnx_repo = "jspast/PP-DocLayoutV4_onnxsim"
     _transformers_repo = "PaddlePaddle/PP-DocLayoutV4_safetensors"
 
     @staticmethod
